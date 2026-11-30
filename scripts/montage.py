@@ -1,8 +1,8 @@
 """Scenario:
   * hug plays normally; a small red X blinks in the top-left corner from the very start
-  * the screen slowly cracks from that corner during the whole hug (faces kept clear)
-  * when her head is resting on his shoulder the glass is fully cracked and shatters
-    on the beat drop, revealing the training part
+  * the whole screen slowly cracks from that corner during the hug
+  * once her head is laid fully on his shoulder the glass is fully cracked and shatters
+    exactly on the beat drop (original music untouched), revealing the training part
   * in training, a green check blinks in the X's place, on the beat."""
 import sys, subprocess, wave, numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -11,27 +11,25 @@ SRC, ASSETS, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 W, H, FPS, SR = 720, 1280, 30, 44100
 
 # ---- timeline (output frame indices @30fps) ----
-CUT = 404               # hug plays 0..403 (ends with her head on his shoulder) -> shatter + drop
+CUT = 424               # hug plays 0..423 (her head laid fully on his shoulder) -> shatter on the drop
 CRACK_START = 15        # first chip next to the X (0.5 s)
-CRACK_FULL = 396        # glass fully cracked (13.2 s), head already resting
-X_STEADY = 386          # X stops blinking and stays lit for the verdict
+CRACK_FULL = 420        # glass fully cracked (14.0 s), as her head comes to rest
+X_STEADY = 405          # X stops blinking and stays lit while she lays her head down
 SHATTER = 18
 C1_SRC = range(434, 456)  # pushup shot after the original fade-in (fade compensated)
 C1_LEN = 32
 C2_START = 456
 A0 = 15.2 - C1_LEN / FPS  # source audio at the cut = 14.1333 (beat drop)
-OFFSET = round(A0 * FPS) - CUT            # source frame = output frame + OFFSET in training (20)
+OFFSET = round(A0 * FPS) - CUT            # source frame = output frame + OFFSET in training (0)
 TRAIN_END = 729 - OFFSET                  # source 24.3 s: footage ends (black tail)
 BEAT = 25                                 # training music: kick every 0.8333 s = 25 frames
 CHECK_FIRST = CUT + BEAT                  # first check on the 2nd kick, after the shards
 ICON_C = np.array([100.0, 82.0])          # top-left corner, inside the black bar
 O = ICON_C                                # cracks start from the X
 
-# faces/heads over the whole hug: rounded-rectangle (superellipse) kept free of cracks
-HEADS_C, HEADS_R = np.array([440.0, 545.0]), np.array([305.0, 200.0])
 def in_heads(p, margin=0.0):
-    d = np.abs((np.asarray(p, float) - HEADS_C) / (HEADS_R + margin))
-    return (d ** 4).sum(-1) < 1
+    """No keep-clear zone: the whole screen cracks."""
+    return np.zeros(np.asarray(p).shape[:-1], bool)
 
 def run(cmd, **kw):
     return subprocess.run(cmd, check=True, **kw)
@@ -42,6 +40,17 @@ raw = run(["ffmpeg", "-v", "error", "-i", SRC, "-vf",
            "-f", "rawvideo", "-"], capture_output=True).stdout
 frames = np.frombuffer(raw, np.uint8).reshape(-1, H, W, 3)
 N = len(frames)
+
+# ---------- hug: the original fades to black from 13.53 s, and her head goes fully down during
+# that fade, so undo the fade on those frames (per-frame measured brightness, content rows only)
+hug_ref = frames[398:404].astype(np.float32).mean()
+def hug_frame(i):
+    f = frames[i]
+    if i < 407: return f
+    a = f.astype(np.float32).mean() / hug_ref
+    out = f.copy()
+    out[160:1120] = np.clip(f[160:1120].astype(np.float32) / a, 0, 255).astype(np.uint8)
+    return out
 
 # ---------- C1: undo the original fade-in, then smooth slow-mo ----------
 ref = frames[441:445].astype(np.float32).mean()
@@ -210,7 +219,7 @@ class Crack:
 
 # ---- growth schedule (slow at first, accelerating until the head rests on the shoulder) ----
 def gprog(f):
-    return np.clip((f - CRACK_START) / (CRACK_FULL - CRACK_START), 0, 1) ** 1.2
+    return np.clip((f - CRACK_START) / (CRACK_FULL - CRACK_START), 0, 1) ** 1.1
 
 def smooth_levels(levels):
     """levels per frame -> lengths that ease to each new level over 3 frames."""
@@ -230,7 +239,7 @@ order = list(g.permutation(NR))
 vis_idx = [i for i in range(NR) if np.rad2deg(theta[i]) % 360 < 100 or np.rad2deg(theta[i]) % 360 > 350]
 first = int(g.choice([i for i in vis_idx if 20 < np.rad2deg(theta[i]) % 360 < 85]))  # first crack: into the picture
 order.remove(first); order.insert(0, first); order = np.array(order)
-act = np.sort(g.uniform(0.0, 0.45, NR)); act[0] = 0.0; act[1] = 0.03
+act = np.sort(g.uniform(0.0, 0.35, NR)); act[0] = 0.0; act[1] = 0.03
 for rank, i in enumerate(order):
     full = np.vstack([ray_seg[i][0]] + [s[1:] for s in ray_seg[i][1:]])
     primary = rank == 0 or g.random() < 0.45
@@ -242,7 +251,7 @@ for rank, i in enumerate(order):
     if rank == 0: lv[0] = 0.025
     lev = np.zeros(NF)
     for f in range(NF):
-        p = np.clip((gprog(f) - act[rank]) / (1 - act[rank]), 0, 1) ** 0.9 if f >= CRACK_START else 0
+        p = np.clip((gprog(f) - act[rank]) / (1 - act[rank]), 0, 1) ** 0.65 if f >= CRACK_START else 0
         k = np.searchsorted(lv, p, side="right")
         lev[f] = 0.0 if k == 0 else lv[k - 1]
         if f >= CRACK_FULL: lev[f] = 1.0
@@ -392,7 +401,7 @@ for i in range(CUT):                             # hug + blinking X + slowly spr
     key = crack_state(i)
     if key != cache_key:
         cache_key, cache_m = key, crack_masks(crack_lines(i))
-    img = apply_cracks(frames[i], cache_m) if i >= CRACK_START else frames[i]
+    img = apply_cracks(hug_frame(i), cache_m) if i >= CRACK_START else hug_frame(i)
     if i == CUT - 1:
         last = over(img, icon_layer(i))          # the lit X shatters with the glass
     put(img)
@@ -425,14 +434,10 @@ def add(sig, t0, gain_db=0.0):
     if i1 > i0: mix[:, i0:i1] += sig[:, :i1 - i0] * 10 ** (gain_db / 20)
 
 t_cut = CUT / FPS
-nA = int(round(t_cut * SR))
-a = src_a[:, :nA].copy(); a[:, -int(0.012 * SR):] *= ramp(int(0.012 * SR), False)
-mix[:, :nA] += a
-s0 = int(round(A0 * SR)); c = src_a[:, s0:].copy()
-c[:, :int(0.010 * SR)] *= ramp(int(0.010 * SR))
-iC = nA; c = c[:, :n_out - iC]
-fo = int(0.6 * SR); c[:, -fo:] *= ramp(fo, False)
-mix[:, iC:iC + c.shape[1]] += c
+assert OFFSET == 0                                # the cut sits exactly on the drop: original music, uncut
+c = src_a[:, :n_out].copy()
+fo = int(0.6 * SR); c[:, -fo:] *= ramp(fo, False)   # soft fade over the final black
+mix[:, :c.shape[1]] += c
 
 add(read_wav(f"{ASSETS}/crunch.wav"), CRACK_FULL / FPS, -12)
 add(read_wav(f"{ASSETS}/shatter.wav"), t_cut, -4)
