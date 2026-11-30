@@ -144,4 +144,16 @@ for _ in range(60):                     # small debris clicks
     sh[:, n0:n0 + L] += pan(k * rng.uniform(0.1, 0.4) * np.exp(-t0 / 0.5), rng.uniform(0.1, 0.9))
 sh *= np.minimum(1, t / 0.001) * np.minimum(1, (dur - t) / 0.2)
 write_wav(f"{out}/shatter.wav", norm(sh, -2))
+
+# ---------------- "correct" chime for the green check (two rising bell notes) ----------------
+dur = 0.9
+t = np.arange(int(SR * dur)) / SR
+ch = np.zeros(len(t))
+for t0, f in ((0.0, 1046.5), (0.085, 1568.0)):          # C6 -> G6
+    n0 = int(t0 * SR); tt = t[: len(t) - n0]
+    note = (np.sin(2 * np.pi * f * tt) + 0.35 * np.sin(2 * np.pi * 2 * f * tt) * np.exp(-tt / 0.08)
+            + 0.15 * np.sin(2 * np.pi * 3.01 * f * tt) * np.exp(-tt / 0.05))
+    ch[n0:] += note * np.exp(-tt / 0.22) * np.minimum(1, tt / 0.002)
+ch *= np.minimum(1, (dur - t) / 0.1)
+write_wav(f"{out}/correct.wav", norm(np.array([ch, ch]), -2))
 print("assets ok")
