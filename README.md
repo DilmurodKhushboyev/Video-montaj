@@ -1,13 +1,15 @@
 # Video-montaj
 
-## "Qizil X — DANG" o'tishi (`scripts/`)
+## "Qizil X — DANG — siniq ekran" o'tishi (`scripts/`)
 
-Quchoqlashish kadri → qizil X tepadan tushadi (DANG ovozi, kadr qotib oq-qoraga o'tadi,
-musiqa to'xtaydi) → musiqa "drop"ida to'g'ridan-to'g'ri kesim bilan mashq qismiga o'tiladi.
+Quchoqlashish → qizil X tepadan tushadi, shu payt ekran chetlaridan darz ketib X tushadigan
+joyga qarab boradi → X urilganda DANG, ekran to'liq yoriladi, kadr qotib oq-qoraga o'tadi,
+musiqa to'xtaydi → musiqa "drop"ida ekran X bilan birga shishadek sinib sochiladi va orqasidan
+mashq qismi chiqadi.
 
 ```bash
 mkdir -p assets out
-python3 scripts/make_assets.py assets          # red_x.png, dang.wav, whoosh.wav
+python3 scripts/make_assets.py assets          # red_x.png, dang/crunch/shatter/whoosh.wav
 python3 scripts/montage.py input.mp4 assets out  # out/montaj.mp4
 ```
 
